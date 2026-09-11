@@ -1,0 +1,14 @@
+requests
+numpy
+pandas
+geopandas
+shapely
+imbalanced-learn
+scikit-learn
+matplotlib
+joblib
+streamlit
+folium
+streamlit-folium
+plotly
+statsmodels

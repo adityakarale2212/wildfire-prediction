@@ -1,0 +1,49 @@
+# ─── Python ───────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# ─── Virtual Environments ─────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+
+# ─── Large Data Files (too big for GitHub) ────────────────
+data/firms_india_archive.csv
+data/master_training_dataset.csv
+data/weather_features_daily.csv
+data/ground_truth_fire_labels.csv
+
+# ─── Trained Model Artifact (large binary) ────────────────
+outputs/calibrated_rf_model.joblib
+
+# ─── GeoJSON predictions output (regenerated on run) ──────
+outputs/test_predictions.geojson
+
+# ─── Jupyter Notebooks checkpoints ───────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ─── IDEs ─────────────────────────────────────────────────
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# ─── OS artifacts ─────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ─── Streamlit cache ──────────────────────────────────────
+.streamlit/
+
+# ─── Logs ─────────────────────────────────────────────────
+*.log
