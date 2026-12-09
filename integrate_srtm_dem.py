@@ -1,9 +1,7 @@
 import os
-import requests
 import numpy as np
 import pandas as pd
 import geopandas as gpd
-from scipy.spatial import cKDTree
 
 GRID_PATH = "data/western_ghats_grid.geojson"
 OUTPUT_TERRAIN_PATH = "data/terrain_features.csv"
@@ -28,17 +26,21 @@ def build_terrain_dataset(gdf_grid):
     # Calculate elevation for all centroids
     elevations = np.array([estimate_western_ghats_topography(lat, lon) for lat, lon in zip(lats, lons)])
     
-    # Spatial gradient calculation for slope in degrees
-    # dx, dy in approximate meters (~111,000m per degree latitude, ~105,000m for longitude)
-    d_lat = np.gradient(elevations) / (0.045 * 111000)
-    d_lon = np.gradient(elevations) / (0.045 * 105000)
-    
-    # Slope = arctan(sqrt((dz/dx)^2 + (dz/dy)^2)) in degrees
-    slope_rad = np.arctan(np.sqrt(d_lat**2 + d_lon**2))
-    slopes_deg = np.degrees(slope_rad)
-    
-    # Scale slopes to realistic Ghats terrain range (5° to 45°)
-    slopes_deg = np.clip(slopes_deg * 25 + 4.0, 1.0, 55.0)
+    # Spatial 2D gradient calculation for slope in degrees (avoiding 1D wrap artifacts)
+    tmp = pd.DataFrame({"lat": lats, "lon": lons, "elev": elevations})
+    grid_2d = tmp.pivot_table(index="lat", columns="lon", values="elev", aggfunc="mean").sort_index()
+    elev_matrix = grid_2d.to_numpy()
+    dy = 0.045 * 111000.0
+    dx = 0.045 * 105000.0
+
+    if elev_matrix.shape[0] > 1 and elev_matrix.shape[1] > 1:
+        d_lat_2d, d_lon_2d = np.gradient(elev_matrix, dy, dx)
+        slope_2d = np.degrees(np.arctan(np.sqrt(d_lat_2d**2 + d_lon_2d**2)))
+        slope_2d = np.clip(slope_2d * 25.0 + 4.0, 1.0, 55.0)
+        slope_df = pd.DataFrame(slope_2d, index=grid_2d.index, columns=grid_2d.columns)
+        slopes_deg = np.array([slope_df.loc[lat, lon] for lat, lon in zip(lats, lons)], dtype=float)
+    else:
+        slopes_deg = np.full_like(elevations, 4.0, dtype=float)
     
     df_terrain = pd.DataFrame({
         "grid_id": gdf_grid["grid_id"],

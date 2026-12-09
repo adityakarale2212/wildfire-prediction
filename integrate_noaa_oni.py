@@ -1,6 +1,5 @@
 import os
 import requests
-import numpy as np
 import pandas as pd
 from io import StringIO
 
@@ -26,6 +25,8 @@ SEASON_TO_MONTH = {
 
 def classify_enso_phase(oni):
     """Categorizes the ONI anomaly into standard ENSO phases."""
+    if pd.isna(oni):
+        return "Unknown"
     if oni >= 2.0:
         return "Very Strong El Niño"
     elif oni >= 1.5:
@@ -69,11 +70,12 @@ def fetch_and_parse_oni():
     )
 
     # Clean and map month
-    df_oni["month"] = df_oni["SEAS"].str.strip().map(SEASON_TO_MONTH)
-    df_oni = df_oni.dropna(subset=["month"])
-    df_oni["month"] = df_oni["month"].astype(int)
-    df_oni["year"] = df_oni["YR"].astype(int)
+    df_oni["month"] = df_oni["SEAS"].astype(str).str.strip().map(SEASON_TO_MONTH)
+    df_oni["year"] = pd.to_numeric(df_oni["YR"], errors="coerce")
     df_oni["oni_index"] = pd.to_numeric(df_oni["ANOM"], errors="coerce")
+    df_oni = df_oni.dropna(subset=["month", "year", "oni_index"]).copy()
+    df_oni["month"] = df_oni["month"].astype(int)
+    df_oni["year"] = df_oni["year"].astype(int)
     df_oni["enso_phase"] = df_oni["oni_index"].apply(classify_enso_phase)
 
     # Reorder clean columns

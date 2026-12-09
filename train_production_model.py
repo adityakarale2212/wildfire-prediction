@@ -3,6 +3,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import geopandas as gpd
+import shapely
 from shapely.geometry import Point, Polygon
 
 from sklearn.ensemble import RandomForestClassifier
@@ -39,9 +40,15 @@ GHATS_LAND_POLYGON = Polygon([
 def filter_land_grid_cells(df):
     """Filters unique grid cells against the land boundary polygon."""
     unique_cells = df[['grid_id', 'centroid_lat', 'centroid_lon']].drop_duplicates()
-    points = [Point(xy) for xy in zip(unique_cells['centroid_lon'], unique_cells['centroid_lat'])]
-    
-    is_land = [GHATS_LAND_POLYGON.contains(p) for p in points]
+    if hasattr(shapely, 'contains_xy'):
+        is_land = shapely.contains_xy(
+            GHATS_LAND_POLYGON,
+            unique_cells['centroid_lon'].to_numpy(dtype=float),
+            unique_cells['centroid_lat'].to_numpy(dtype=float),
+        )
+    else:
+        points = [Point(xy) for xy in zip(unique_cells['centroid_lon'], unique_cells['centroid_lat'])]
+        is_land = [GHATS_LAND_POLYGON.contains(p) for p in points]
     valid_land_ids = set(unique_cells[is_land]['grid_id'])
     
     return df[df['grid_id'].isin(valid_land_ids)].copy()
@@ -70,7 +77,11 @@ def train_and_export_pipeline():
     
     # 3. Subsampling non-fire cases (10:1 ratio) to balance classes and optimize memory
     positives = df_train[df_train[TARGET] == 1]
-    negatives = df_train[df_train[TARGET] == 0].sample(n=len(positives) * 10, random_state=42)
+    if positives.empty:
+        raise ValueError("No positive fire samples found in training split.")
+    neg_pool = df_train[df_train[TARGET] == 0]
+    neg_sample_n = min(len(positives) * 10, len(neg_pool))
+    negatives = neg_pool.sample(n=neg_sample_n, random_state=42)
     df_train_balanced = pd.concat([positives, negatives]).sample(frac=1.0, random_state=42)
     
     X_train = df_train_balanced[FEATURES]
@@ -123,6 +134,10 @@ def train_and_export_pipeline():
         ((df['date'] >= '2023-10-01') & (df['date'] <= '2023-10-15'))
     ].copy()
     
+    if export_slice.empty:
+        print("Warning: No records matched export date horizon; skipping GeoJSON export.")
+        return
+
     export_slice['fire_probability'] = calibrated_model.predict_proba(export_slice[FEATURES])[:, 1]
     
     # Assign Risk Tiers

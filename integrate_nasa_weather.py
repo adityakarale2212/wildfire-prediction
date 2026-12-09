@@ -62,6 +62,8 @@ def fetch_nasa_point_weather(lat, lon, start_date="20200101", end_date="20251231
                            .merge(df_ws, on='YYYYMMDD') \
                            .merge(df_prec, on='YYYYMMDD')
                            
+        for col in ['temperature', 'humidity', 'wind_speed', 'precipitation']:
+            df_merged[col] = pd.to_numeric(df_merged[col], errors='coerce').replace([-999, -999.0], np.nan)
         df_merged['node_lat'] = lat
         df_merged['node_lon'] = lon
         df_merged['date'] = pd.to_datetime(df_merged['YYYYMMDD'], format='%Y%m%d').dt.date
@@ -73,7 +75,7 @@ def fetch_nasa_point_weather(lat, lon, start_date="20200101", end_date="20251231
 
 def map_weather_to_grid(gdf_grid, df_weather_nodes):
     """Uses Spatial cKDTree nearest-neighbor lookup to map weather records onto all 5km grid cells."""
-    print("Mapping node weather records to 28,900 grid cells using cKDTree...")
+    print(f"Mapping node weather records to {len(gdf_grid):,} grid cells using cKDTree...")
     
     # Extract unique node coordinates
     unique_nodes = df_weather_nodes[['node_lat', 'node_lon']].drop_duplicates().values

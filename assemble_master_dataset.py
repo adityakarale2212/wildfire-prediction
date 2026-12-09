@@ -1,7 +1,4 @@
-import os
-import numpy as np
 import pandas as pd
-import geopandas as gpd
 
 def assemble_pipeline():
     print("--- Step 6: Assembling Final Feature Matrix ---")
@@ -47,7 +44,7 @@ def assemble_pipeline():
     else:
         df["district_id"] = "Western_Ghats_Central"
         
-    df["district_id"] = df["district_id"].astype(str).fillna("Western_Ghats_Central")
+    df["district_id"] = df["district_id"].astype("object").fillna("Western_Ghats_Central").astype(str)
     
     # Drop records missing core features
     df = df.dropna(subset=["temperature", "humidity", "wind_speed", "oni_index", "ndvi", "elevation", "slope"])
@@ -57,9 +54,10 @@ def assemble_pipeline():
     
     fire_count = int(df["fire_occurred"].sum())
     total_count = len(df)
+    fire_rate = (fire_count / total_count) if total_count > 0 else 0.0
     print(f"\n Master training dataset successfully compiled: {output_path}")
     print(f"   Total Observations: {total_count:,}")
-    print(f"   Positive Fire Ignitions (y=1): {fire_count:,} ({fire_count/total_count:.2%})")
+    print(f"   Positive Fire Ignitions (y=1): {fire_count:,} ({fire_rate:.2%})")
     print(f"   Non-Fire Days (y=0): {total_count - fire_count:,}")
 
 if __name__ == "__main__":

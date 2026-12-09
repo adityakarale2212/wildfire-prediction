@@ -55,9 +55,10 @@ def generate_spatial_grid(
     grid = gpd.GeoDataFrame({'geometry': polygons}, crs="EPSG:4326")
     grid['grid_id'] = range(len(grid))
     
-    # Calculate centroids for API calls and spatial operations
-    grid['centroid_lon'] = grid.geometry.centroid.x
-    grid['centroid_lat'] = grid.geometry.centroid.y
+    # Calculate centroids directly from polygon bounds to avoid geographic CRS warnings
+    bounds = grid.geometry.bounds
+    grid['centroid_lon'] = (bounds['minx'] + bounds['maxx']) / 2.0
+    grid['centroid_lat'] = (bounds['miny'] + bounds['maxy']) / 2.0
     
     return grid
 
@@ -112,12 +113,15 @@ def fetch_nasa_power_data(
                 
             dates = features.get("T2M", {}).keys()
             for d in dates:
+                t2m = features.get("T2M", {}).get(d)
+                rh2m = features.get("RH2M", {}).get(d)
+                ws2m = features.get("WS2M", {}).get(d)
                 weather_records.append({
                     "grid_id": grid_id,
                     "date": pd.to_datetime(d, format="%Y%m%d"),
-                    "temperature_2m": features.get("T2M", {}).get(d),
-                    "humidity_2m": features.get("RH2M", {}).get(d),
-                    "wind_speed_2m": features.get("WS2M", {}).get(d)
+                    "temperature_2m": np.nan if t2m in (-999, -999.0) else t2m,
+                    "humidity_2m": np.nan if rh2m in (-999, -999.0) else rh2m,
+                    "wind_speed_2m": np.nan if ws2m in (-999, -999.0) else ws2m
                 })
                 
         except requests.exceptions.RequestException as e:
@@ -138,6 +142,8 @@ def mock_oni_data(df: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: DataFrame with the mock ONI feature added.
     """
+    if df.empty or 'date' not in df.columns:
+        return df
     # Extract year and month for joining monthly ONI
     df['year'] = df['date'].dt.year
     df['month'] = df['date'].dt.month
@@ -157,6 +163,8 @@ def mock_terrain_vegetation_data(df: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: DataFrame with mock terrain and vegetation features added.
     """
+    if df.empty or 'grid_id' not in df.columns:
+        return df
     unique_grids = df['grid_id'].unique()
     
     # Mock static terrain/vegetation data per grid cell
@@ -216,10 +224,15 @@ def apply_smote(
     
     print(f"--- Class Distribution Before SMOTE ---\n{y.value_counts()}")
     
+    if y.nunique() < 2 or y.value_counts().min() < 2:
+        print("SMOTE skipped: requires at least 2 classes with >= 2 samples each.")
+        return X, y
+
     # If the minority class has very few samples, n_neighbors might need to be adjusted.
     # We'll use the default k_neighbors=5, but wrap in try-except if samples < 6
     try:
-        smote = SMOTE(random_state=42)
+        k_neighbors = min(5, int(y.value_counts().min()) - 1)
+        smote = SMOTE(random_state=42, k_neighbors=k_neighbors)
         X_resampled, y_resampled = smote.fit_resample(X, y)
         print(f"--- Class Distribution After SMOTE ---\n{y_resampled.value_counts()}")
         return X_resampled, y_resampled
@@ -246,6 +259,9 @@ def main_pipeline(
     # Remove test_limit=10 for full production run.
     weather_df = fetch_nasa_power_data(grid_gdf, start_date, end_date, test_limit=10)
     print(f"   Fetched weather data shape: {weather_df.shape}")
+    if weather_df.empty:
+        print("   Warning: No weather data fetched; returning empty dataset.")
+        return weather_df
     
     print("3. Appending mock ONI, Terrain, and Vegetation data...")
     weather_df = mock_oni_data(weather_df)

@@ -117,7 +117,10 @@ def train_and_tune_model(
     }
     
     # Group by spatial blocks (district_id) to prevent spatial data leakage
-    gkf = GroupKFold(n_splits=5)
+    n_groups = groups.nunique()
+    if n_groups < 2:
+        raise ValueError(f"GroupKFold requires at least 2 spatial groups, got {n_groups}.")
+    gkf = GroupKFold(n_splits=min(5, n_groups))
     
     search = RandomizedSearchCV(
         estimator=rf,
@@ -145,7 +148,9 @@ def calibrate_model(
     Calibrates model probabilities using CalibratedClassifierCV.
     """
     print("\nCalibrating model probabilities (isotonic)...")
-    calibrated_clf = CalibratedClassifierCV(model, method='isotonic', cv=cv)
+    min_class_count = int(y_train.value_counts().min())
+    effective_cv = min(cv, min_class_count) if isinstance(cv, int) and min_class_count >= 2 else cv
+    calibrated_clf = CalibratedClassifierCV(estimator=model, method='isotonic', cv=effective_cv)
     calibrated_clf.fit(X_train, y_train)
     return calibrated_clf
 
@@ -173,8 +178,10 @@ def evaluate_model(
     precision_arr, recall_arr, _ = precision_recall_curve(y_true, y_probs)
     pr_auc = auc(recall_arr, precision_arr)
     
+    roc_auc = roc_auc_score(y_true, y_probs) if pd.Series(y_true).nunique() > 1 else float('nan')
+    
     metrics = {
-        'ROC-AUC': roc_auc_score(y_true, y_probs),
+        'ROC-AUC': roc_auc,
         'PR-AUC (Average Precision)': pr_auc,
         'Recall': recall_score(y_true, y_pred, zero_division=0),
         'Precision': precision_score(y_true, y_pred, zero_division=0),

@@ -11,8 +11,8 @@ GRID_STEP_DEG = 0.045  # ~5 km resolution in degrees
 
 def build_spatial_grid(lat_min, lat_max, lon_min, lon_max, step):
     """Generates a uniform 5km polygon grid over the Western Ghats."""
-    cols = list(np.arange(lon_min, lon_max, step))
-    rows = list(np.arange(lat_min, lat_max, step))
+    cols = [x for x in np.arange(lon_min, lon_max, step) if x < lon_max - 1e-9]
+    rows = [y for y in np.arange(lat_min, lat_max, step) if y < lat_max - 1e-9]
     
     grid_polygons = []
     grid_ids = []
@@ -42,10 +42,17 @@ def process_firms_archive(raw_csv_path, gdf_grid):
         
     print("Reading raw FIRMS CSV...")
     cols_to_load = ['latitude', 'longitude', 'acq_date', 'confidence']
-    df = pd.read_csv(raw_csv_path, usecols=lambda c: c in cols_to_load or c in ['date', 'confidence'])
+    df = pd.read_csv(
+        raw_csv_path,
+        usecols=lambda c: c in cols_to_load or c in ['date', 'confidence'],
+        dtype={'confidence': str},
+    )
     
     date_col = 'acq_date' if 'acq_date' in df.columns else 'date'
-    df['date'] = pd.to_datetime(df[date_col]).dt.date
+    if date_col not in df.columns:
+        raise KeyError("FIRMS CSV must contain an 'acq_date' or 'date' column.")
+    df['date'] = pd.to_datetime(df[date_col], errors='coerce').dt.date
+    df = df.dropna(subset=['date', 'latitude', 'longitude'])
     
     # 1. Geographic Boundary Filtering
     df = df[
@@ -67,6 +74,9 @@ def process_firms_archive(raw_csv_path, gdf_grid):
             
     print(f"High-confidence detections retained: {len(df):,}")
     
+    if df.empty:
+        return pd.DataFrame(columns=['grid_id', 'date', 'fire_occurred'])
+
     # 3. Spatial Point Conversion & Spatial Join
     points = [Point(xy) for xy in zip(df['longitude'], df['latitude'])]
     gdf_fires = gpd.GeoDataFrame(df[['date']], geometry=points, crs="EPSG:4326")
